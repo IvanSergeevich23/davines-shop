@@ -37,8 +37,10 @@ const _scope = {};
 
   // Synonym rules: [regex pattern (no outer boundaries), replacement tokens]
   const PHRASE_SYNONYMS = [
-    // Dye lines
-    ['вибрахром|vibrachrom|маск[аиу]?\\s+(?:с\\s+)?вибрахром|маск(?=\\s+(?:0\\.\\d{2}|1[02]\\.[0-9]+|[1-9]\\.[0-9]+|[1-9]|10|12)\\b)', 'maskdye'],
+    // Dye lines (explicit phrases + masculine "маск" + "краска mask/маска")
+    ['вибрахром|vibrachrom|(?:краск[аиу]|тон|оттен[а-яё]*|boja|boje|farba)\\s+(?:маск[аиу]?|maska?)|(?:маск[аиу]?|maska?)\\s+(?:краск[аиу]|тон|оттен[а-яё]*|boja|boje|farba|вибрахром|vibrachrom)', 'maskdye'],
+    ['маск(?=\\s+(?:0[.,]\\d{2}|1[02][.,]\\d+|\\d{1,2}[.,]\\d+|\\d{1,2}\\s+\\d{1,2}|[1-9]|10|12)(?=$|\\s|[^a-zа-яёčćšžđ0-9_]))', 'maskdye'],
+    ['маск(?!\\s*(?:пудр|порош|бланш|bleach))', 'maskdye'],
     ['вьюшка|вьюшку|вьюшки|вью|вю|view\\s*color|view', 'viewdye'],
     ['презент\\s*тайм|презент|present\\s*time|тпт|tpt', 'tptdye'],
     ['протекшн\\s*провайдер|протекшн|protection\\s*provider|защита\\s*кожи', 'protection provider'],
@@ -409,10 +411,14 @@ const _scope = {};
     if (/\bviewdye\b/.test(normText)) return 'VIEW_COLOR';
     if (/\btptdye\b/.test(normText)) return 'THE_PRESENT_TIME';
 
-    // "mask" without care-line words + shade pattern
-    if (/\bmask\b/.test(normText) && /\b(?:1[02]|[0-9])\.\d{1,2}\b/.test(normText)) {
-      const hasCareFamily = /\b(?:nounou|momo|melu|minu|dede|volu|solu|love|oi|circle|heart|su|nourishing|travel)\b/.test(normText);
-      if (!hasCareFamily) return 'MASK_VIBRACHROM';
+    // "mask" without care-line words + shade pattern (either dot "7.1" or space-separated "7 1" / "6 27")
+    const hasCareFamily = /\b(?:nounou|momo|melu|minu|dede|volu|solu|love|oi|circle|heart|su|nourishing|travel|powder|bleaching)\b/.test(normText);
+    if (!hasCareFamily && /\bmask\b/.test(normText)) {
+      if (/\b(?:0\.\d{2}|1[02]\.\d{1,2}|[1-9]\.\d{1,2})\b/.test(normText) ||
+          /\b(?:0|1[02]|[1-9])\s+\d{1,2}\b/.test(normText) ||
+          /\bmask\s+(?:[1-9]|10|12)\b/.test(normText)) {
+        return 'MASK_VIBRACHROM';
+      }
     }
 
     // Inherit previous dye line if segment is purely shade token(s)
@@ -420,7 +426,7 @@ const _scope = {};
       .replace(/\b(?:0\.\d{2}|1[02]\.\d{1,2}|[1-9]\.\d{1,2}|clear|00|\d{1,2})\b/gi, '')
       .replace(wbRe('шт[а-яё]*|kom[a-z]*|тюб[а-яё]*|тон|оттен[а-яё]*', 'gi'), '')
       .trim();
-    if (lastDyeKey && stripped.length <= 2 && /\b(?:0\.\d{2}|1[02]\.\d{1,2}|[1-9]\.\d{1,2}|clear|00)\b/i.test(normText)) {
+    if (lastDyeKey && stripped.length <= 2 && (/\b(?:0\.\d{2}|1[02]\.\d{1,2}|[1-9]\.\d{1,2}|clear|00)\b/i.test(normText) || /\b(?:0|1[02]|[1-9])\s+\d{1,2}\b/.test(normText))) {
       return lastDyeKey;
     }
 
@@ -454,6 +460,19 @@ const _scope = {};
     for (const [w, num] of Object.entries(WORD_NUMBERS)) {
       work = work.replace(wbRe(w, 'gi'), `$1 ${num} `);
     }
+
+    // Convert spoken space-separated shades ("6 21" -> "6.21", "7 1" -> "7.1") if valid in palette
+    const validSet = new Set((validShades || []).map(s => s.toUpperCase()));
+    work = work.replace(
+      new RegExp(`(^|[^${BOUNDARY_CLASS}])(0|1[02]|[1-9])\\s+(\\d{1,2})(?!\\s*(?:шт|kom|тюб))(?=$|[^${BOUNDARY_CLASS}])`, 'gi'),
+      (full, pre, a, b) => {
+        const candidate = `${a}.${b}`;
+        if (validSet.has(candidate.toUpperCase())) {
+          return `${pre}${candidate}`;
+        }
+        return full;
+      }
+    );
 
     const shadeTokenRe = new RegExp(`(?:^|[^${BOUNDARY_CLASS}])(0\\.\\d{2}|1[02]\\.\\d{1,2}|[1-9]\\.\\d{1,2}|clear|клир|00)(?=$|[^${BOUNDARY_CLASS}])`, 'gi');
     const matches = [];
@@ -601,8 +620,13 @@ const _scope = {};
       if (dyeKey && shadesDb && shadesDb[dyeKey]) {
         lastDyeKey = dyeKey;
         const lineInfo = shadesDb[dyeKey];
+        const validSet = new Set((lineInfo.shades || []).map(s => s.toUpperCase()));
+        const normNoSpokenShades = normText.replace(
+          new RegExp(`(^|[^${BOUNDARY_CLASS}])(0|1[02]|[1-9])\\s+(\\d{1,2})(?!\\s*(?:шт|kom|тюб))(?=$|[^${BOUNDARY_CLASS}])`, 'gi'),
+          (full, pre, a, b) => (validSet.has(`${a}.${b}`.toUpperCase()) ? `${pre} ` : full)
+        );
         const { qty: defaultQty } = extractQuantity(
-          normText.replace(/\b(?:0\.\d{2}|1[02]\.\d{1,2}|[1-9]\.\d{1,2}|00)\b/g, ' ')
+          normNoSpokenShades.replace(/\b(?:0\.\d{2}|1[02]\.\d{1,2}|[1-9]\.\d{1,2}|00)\b/g, ' ')
         );
         const shadeMatches = extractShadesAndQuantities(rawSeg, lineInfo.shades, defaultQty);
         if (shadeMatches.length > 0) {
@@ -620,6 +644,10 @@ const _scope = {};
           }
           continue;
         }
+        // User explicitly asked for a dye line (e.g. "краска Mask 6.27" or "краска Mask")
+        // Never silently substitute a hair care mask (like Vegetarian Mask) when a dye was requested!
+        unmatched.push(rawSeg);
+        continue;
       } else if (/view\s*gloss|глянец/i.test(rawSeg)) {
         lastDyeKey = null;
       }
