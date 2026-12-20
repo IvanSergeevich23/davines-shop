@@ -1,10 +1,13 @@
 /**
  * Davines Serbia — 24/7 Telegram Bot & WebApp Order Proxy (Cloudflare Worker)
  * Handles:
- *  - POST /webhook : Telegram Bot API updates (/start, /orders, /reset, /all_orders, web_app_data)
+ *  - POST /webhook : Telegram Bot API updates (/start, /orders, /reset, /all_orders, smart text list, web_app_data)
  *  - POST /order   : Direct verified Mini App orders (Menu Button / Inline launches)
+ *  - GET  /draft   : Load parsed smart-list draft cart into Mini App
  *  - GET  /health  : Health check
  */
+import { parseSmartOrderList } from "./smart_parser.js";
+import { CATALOG_ITEMS, SHADES_DB } from "./catalog_index.js";
 
 const CORS_HEADERS = {
   "Access-Control-Allow-Origin": "*",
@@ -446,12 +449,67 @@ async function handleTelegramMessage(env, ctx, msg) {
     return;
   }
 
-  // G) Fallback
+  // G) Smart text/dictation order parser in Telegram chat
+  if (text && !text.startsWith("/")) {
+    const { matched, unmatched } = parseSmartOrderList(text, CATALOG_ITEMS, SHADES_DB);
+    if (matched.length > 0) {
+      const cart = {};
+      const shadesCart = {};
+      let totalQty = 0;
+      const lines = ["✨ <b>Распознанный список / Prepoznati artikli:</b>\n"];
+
+      matched.forEach((m, idx) => {
+        totalQty += m.qty;
+        if (m.type === "shade") {
+          if (!shadesCart[m.lineKey]) shadesCart[m.lineKey] = {};
+          shadesCart[m.lineKey][m.shade] = (shadesCart[m.lineKey][m.shade] || 0) + m.qty;
+          lines.push(`${idx + 1}. 🎨 <b>${escapeHtml(m.lineName)} (${escapeHtml(m.shade)})</b> — ${m.qty} шт`);
+        } else {
+          const p = m.product;
+          cart[p.code] = (cart[p.code] || 0) + m.qty;
+          const vol = p.volume ? ` <i>(${escapeHtml(p.volume)})</i>` : "";
+          const ambig = !m.volumeSpecified && m.alternatives && m.alternatives.length > 1 ? " ⚠️" : "";
+          lines.push(`${idx + 1}. <b>${escapeHtml(p.name_clean || p.code)}</b>${vol} — ${m.qty} шт${ambig}`);
+        }
+      });
+
+      if (unmatched.length > 0) {
+        lines.push("");
+        lines.push(`❓ <b>Не распознано:</b> ${escapeHtml(unmatched.join(", "))}`);
+      }
+
+      if (env.DAVINES_KV) {
+        const draftId = `d_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`;
+        await env.DAVINES_KV.put(
+          `draft:${draftId}`,
+          JSON.stringify({ cart, shadesCart, createdAt: Date.now() }),
+          { expirationTtl: 86400 }
+        );
+        const sep = env.WEBAPP_URL.includes("?") ? "&" : "?";
+        const draftUrl = `${env.WEBAPP_URL}${sep}draft=${draftId}`;
+        lines.push("");
+        lines.push("Нажмите кнопку ниже, чтобы открыть эти товары сразу в корзине:");
+        await sendMessage(
+          env.BOT_TOKEN,
+          chatId,
+          lines.join("\n"),
+          {
+            inline_keyboard: [
+              [{ text: `🛒 Открыть в корзине (${totalQty} шт.)`, web_app: { url: draftUrl } }],
+            ],
+          },
+          "HTML"
+        );
+        return;
+      }
+    }
+  }
+
+  // Fallback
   await sendMessage(
     env.BOT_TOKEN,
     chatId,
-    "🌿 Чтобы открыть каталог и оформить заказ, нажмите кнопку внизу 👇\n" +
-      "Za kreiranje porudžbine otvorite Davines katalog pomoću dugmeta ispod 👇",
+    "🌿 Чтобы открыть каталог, нажмите кнопку <b>«Каталог»</b> или отправьте список товаров текстом/диктовкой (например: <code>шампунь мину 1 литр 2 шт, вью 6.27</code>) 👇",
     getMainKeyboard(env.WEBAPP_URL),
     "HTML"
   );
@@ -467,6 +525,18 @@ export default {
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/health")) {
       return jsonResponse({ ok: true, service: "davines-shop-bot" });
+    }
+
+    if (request.method === "GET" && url.pathname === "/draft") {
+      const id = url.searchParams.get("id") || "";
+      if (!id || !env.DAVINES_KV) {
+        return jsonResponse({ ok: false, error: "not_found" }, 404);
+      }
+      const draft = await kvGetJson(env.DAVINES_KV, `draft:${id}`, null);
+      if (!draft) {
+        return jsonResponse({ ok: false, error: "expired_or_missing" }, 404);
+      }
+      return jsonResponse({ ok: true, cart: draft.cart || {}, shadesCart: draft.shadesCart || {} });
     }
 
     // Direct WebApp Order endpoint (used when launched from Menu Button / Inline button)

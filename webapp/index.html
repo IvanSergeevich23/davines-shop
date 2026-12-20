@@ -17,7 +17,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,400&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-  <link rel="stylesheet" href="styles.css?v=4.5">
+  <link rel="stylesheet" href="styles.css?v=4.6">
 </head>
 <body>
 
@@ -40,12 +40,18 @@
     </div>
   </header>
 
-  <!-- Instant Search Bar -->
+  <!-- Instant Search Bar + Smart List Button -->
   <section class="search-container">
-    <div class="search-box">
-      <span class="search-icon">🔍</span>
-      <input type="text" id="searchInput" class="search-input" placeholder="Поиск по коду или названию (70031, nounou, oi)..." autocomplete="off">
-      <button id="clearSearchBtn" class="clear-search-btn" title="Очистить">✕</button>
+    <div class="search-row">
+      <div class="search-box">
+        <span class="search-icon">🔍</span>
+        <input type="text" id="searchInput" class="search-input" placeholder="Поиск по коду или названию (70031, nounou, oi)..." autocomplete="off">
+        <button id="clearSearchBtn" class="clear-search-btn" title="Очистить">✕</button>
+      </div>
+      <button id="smartListBtn" class="smart-list-btn" type="button" title="Добавить списком / диктовкой">
+        <span>✨</span>
+        <span id="smartListBtnText">Списком</span>
+      </button>
     </div>
   </section>
 
@@ -293,12 +299,40 @@
     </div>
   </div>
 
+  <!-- Smart Dictation / List Input Modal -->
+  <div id="smartInputModal" class="dialog-modal smart-modal">
+    <div class="dialog-brand-header">
+      <div class="dialog-brand-title">DAVINES</div>
+      <div class="dialog-brand-sub">sustainable beauty</div>
+    </div>
+    <div id="smartModalTitle" class="dialog-title">✨ Подбор по списку</div>
+    <div id="smartModalDesc" class="dialog-desc">
+      Надиктуйте микрофоном на клавиатуре или напишите список своими словами (на русском или сербском):
+    </div>
+
+    <textarea id="smartInputArea" class="comment-modal-textarea smart-textarea" rows="3" placeholder="Например: шампунь мину 1 литр 2 шт, ой баттер 250, вью 6.27 и 6.71"></textarea>
+
+    <div class="smart-actions-top">
+      <button id="btnSmartParse" class="dialog-save-btn" type="button" style="flex: 1; margin-top: 0;">🔍 Распознать</button>
+      <button id="btnSmartClose" class="comment-btn-cancel" type="button" style="padding: 10px 14px;">✕</button>
+    </div>
+
+    <div id="smartResultsWrap" class="smart-results-wrap" style="display: none;">
+      <div id="smartResultsList" class="smart-results-list"></div>
+      <div id="smartUnmatchedBox" class="smart-unmatched-box" style="display: none;"></div>
+      <button id="btnSmartAddToCart" class="btn-primary-send" type="button" style="margin-top: 8px; width: 100%;">
+        🛒 Добавить в корзину
+      </button>
+    </div>
+  </div>
+
   <!-- Toast Message -->
   <div id="toastMsg" class="toast-msg"></div>
 
   <!-- Catalog Data & Main App Scripts -->
-  <script src="catalog_data.js?v=4.5"></script>
-  <script src="shades_data.js?v=4.5"></script>
-  <script src="app.js?v=4.5"></script>
+  <script src="catalog_data.js?v=4.6"></script>
+  <script src="shades_data.js?v=4.6"></script>
+  <script src="smart_parser.js?v=4.6"></script>
+  <script src="app.js?v=4.6"></script>
 </body>
 </html>

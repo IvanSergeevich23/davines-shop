@@ -64,6 +64,16 @@
       applyPalette: "Применить в корзину",
       tubes: "шт.",
       items: "товаров",
+      smartBtn: "Списком",
+      smartTitle: "✨ Подбор по списку",
+      smartDesc: "Надиктуйте микрофоном на клавиатуре или напишите список своими словами:",
+      smartPlaceholder: "Например:\nшампунь мину 1 литр 2 шт\nой баттер 250\nвью 6.27 и 6.71",
+      smartParseBtn: "🔍 Распознать",
+      smartAddBtn: "🛒 Добавить в корзину",
+      smartEmptyMsg: "Ничего из списка не найдено в прайсе. Попробуйте указать линейку или объём (например: шампунь мину 1000, вью 6.27).",
+      smartUnmatchedLabel: "Не распознано:",
+      smartAddedToast: "Товары добавлены в корзину!",
+      smartDraftLoaded: "Список из чата загружен в корзину!",
       lines: {
         "ALL": "Все товары",
         "COLORING": "Окрашивание",
@@ -140,6 +150,16 @@
       applyPalette: "Sačuvaj u korpu",
       tubes: "kom",
       items: "artikala",
+      smartBtn: "Spiskom",
+      smartTitle: "✨ Brzi unos spiska",
+      smartDesc: "Izdiktirajte mikrofonom na tastaturi ili upišite spisak svojim rečima:",
+      smartPlaceholder: "Na primer:\nšampon minu 1 litar 2 kom\noi butter 250\nview 6.27 i 6.71",
+      smartParseBtn: "🔍 Prepoznaj",
+      smartAddBtn: "🛒 Dodaj u korpu",
+      smartEmptyMsg: "Ništa sa spiska nije prepoznato. Pokušajte sa nazivom linije ili zapreminom (npr. šampon minu 1000, view 6.27).",
+      smartUnmatchedLabel: "Nije prepoznato:",
+      smartAddedToast: "Artikli su dodati u korpu!",
+      smartDraftLoaded: "Spisak iz četa je ubačen u korpu!",
       lines: {
         "ALL": "Svi proizvodi",
         "COLORING": "Bojenje",
@@ -432,7 +452,20 @@
     shadesGrid: document.getElementById('shadesGrid'),
     paletteSelectedCount: document.getElementById('paletteSelectedCount'),
     paletteSelectedTotal: document.getElementById('paletteSelectedTotal'),
-    btnSavePalette: document.getElementById('btnSavePalette')
+    btnSavePalette: document.getElementById('btnSavePalette'),
+    // Smart List Modal DOM
+    smartListBtn: document.getElementById('smartListBtn'),
+    smartListBtnText: document.getElementById('smartListBtnText'),
+    smartInputModal: document.getElementById('smartInputModal'),
+    smartModalTitle: document.getElementById('smartModalTitle'),
+    smartModalDesc: document.getElementById('smartModalDesc'),
+    smartInputArea: document.getElementById('smartInputArea'),
+    btnSmartParse: document.getElementById('btnSmartParse'),
+    btnSmartClose: document.getElementById('btnSmartClose'),
+    smartResultsWrap: document.getElementById('smartResultsWrap'),
+    smartResultsList: document.getElementById('smartResultsList'),
+    smartUnmatchedBox: document.getElementById('smartUnmatchedBox'),
+    btnSmartAddToCart: document.getElementById('btnSmartAddToCart')
   };
 
   // 6. Pricing & Formatting Utilities
@@ -543,6 +576,13 @@
     // Palette modal labels
     if (dom.paletteSearchInput) dom.paletteSearchInput.placeholder = t.paletteSearchPlaceholder;
     if (dom.btnSavePalette) dom.btnSavePalette.textContent = t.applyPalette;
+
+    // Smart List modal labels
+    if (dom.smartListBtnText) dom.smartListBtnText.textContent = t.smartBtn;
+    if (dom.smartModalTitle) dom.smartModalTitle.textContent = t.smartTitle;
+    if (dom.smartModalDesc) dom.smartModalDesc.textContent = t.smartDesc;
+    if (dom.smartInputArea) dom.smartInputArea.placeholder = t.smartPlaceholder;
+    if (dom.btnSmartParse) dom.btnSmartParse.textContent = t.smartParseBtn;
   }
 
   // 8. Render Category Tabs
@@ -1822,8 +1862,249 @@
         !dom.paletteModal.classList.contains('open') &&
         !dom.historyModal.classList.contains('open') &&
         !dom.commentModal.classList.contains('open') &&
+        !(dom.smartInputModal && dom.smartInputModal.classList.contains('open')) &&
         !(dom.orderSuccessModal && dom.orderSuccessModal.classList.contains('open'))) {
       dom.modalOverlay.classList.remove('open');
+    }
+  }
+
+  // 16.5 Smart List Modal & Cloud Draft Importer
+  let smartParsedItems = [];
+  let smartUnmatchedLines = [];
+
+  function openSmartModal() {
+    if (!dom.smartInputModal) return;
+    dom.modalOverlay.classList.add('open');
+    dom.smartInputModal.classList.add('open');
+    triggerHaptic('light');
+    setTimeout(() => {
+      if (dom.smartInputArea) dom.smartInputArea.focus();
+    }, 150);
+  }
+
+  function closeSmartModal() {
+    if (!dom.smartInputModal) return;
+    if (document.activeElement) document.activeElement.blur();
+    dom.smartInputModal.classList.remove('open');
+    if (!dom.cartDrawer.classList.contains('open') &&
+        !dom.salonModal.classList.contains('open') &&
+        !dom.paletteModal.classList.contains('open') &&
+        !dom.historyModal.classList.contains('open') &&
+        !dom.commentModal.classList.contains('open') &&
+        !(dom.orderSuccessModal && dom.orderSuccessModal.classList.contains('open'))) {
+      dom.modalOverlay.classList.remove('open');
+    }
+  }
+
+  function runSmartParse() {
+    const t = I18N[state.lang];
+    const text = (dom.smartInputArea ? dom.smartInputArea.value : '').trim();
+    if (!text) return;
+
+    const parser = window.DavinesSmartParser;
+    if (!parser || typeof parser.parseSmartOrderList !== 'function') return;
+
+    const { matched, unmatched } = parser.parseSmartOrderList(text, state.catalog, state.shadesDb);
+    smartParsedItems = matched.map(m => ({ ...m }));
+    smartUnmatchedLines = unmatched;
+
+    if (smartParsedItems.length === 0) {
+      dom.smartResultsWrap.style.display = 'block';
+      dom.smartResultsList.innerHTML = '';
+      dom.smartUnmatchedBox.style.display = 'block';
+      dom.smartUnmatchedBox.textContent = t.smartEmptyMsg;
+      dom.btnSmartAddToCart.style.display = 'none';
+      triggerHaptic('warning');
+      return;
+    }
+
+    dom.btnSmartAddToCart.style.display = 'flex';
+    renderSmartResults();
+    triggerHaptic('success');
+  }
+
+  function renderSmartResults() {
+    const t = I18N[state.lang];
+    if (!dom.smartResultsWrap) return;
+
+    if (smartParsedItems.length === 0 && smartUnmatchedLines.length === 0) {
+      dom.smartResultsWrap.style.display = 'none';
+      return;
+    }
+
+    dom.smartResultsWrap.style.display = 'block';
+    dom.smartResultsList.innerHTML = '';
+    let totalCount = 0;
+
+    smartParsedItems.forEach((entry, idx) => {
+      totalCount += entry.qty;
+      const row = document.createElement('div');
+      row.className = 'smart-match-row';
+
+      const isShade = entry.type === 'shade';
+      const title = isShade
+        ? `🎨 ${escapeHtml(entry.lineName)} (${escapeHtml(entry.shade)})`
+        : escapeHtml(entry.product.name_clean || getCleanProductName(entry.product.name));
+      const unitMp = isShade ? entry.mp_price : entry.product.mp_price;
+      const subPrice = formatMoney(getDiscountedPrice(unitMp) * entry.qty);
+      const subMeta = isShade
+        ? `${escapeHtml(entry.volume)}`
+        : `${escapeHtml(entry.product.volume || '')} • #${escapeHtml(entry.product.code)}`;
+
+      let altHtml = '';
+      if (!isShade && entry.alternatives && entry.alternatives.length > 1) {
+        const pills = entry.alternatives.map(alt => {
+          const active = alt.code === entry.product.code ? 'active' : '';
+          const label = alt.volume || alt.name_clean || alt.code;
+          return `<button type="button" class="smart-alt-pill ${active}" data-idx="${idx}" data-code="${escapeHtml(alt.code)}">${escapeHtml(label)}</button>`;
+        }).join('');
+        altHtml = `<div class="smart-alt-pills">${pills}</div>`;
+      }
+
+      row.innerHTML = `
+        <div class="smart-match-top">
+          <div>
+            <div class="smart-match-title">${title}</div>
+            <div class="smart-match-sub">${subMeta} • <b>${subPrice}</b></div>
+          </div>
+          <button type="button" class="comment-preview-clear smart-remove-btn" data-idx="${idx}" title="Удалить">✕</button>
+        </div>
+        ${altHtml}
+        <div class="smart-match-controls">
+          <span style="font-size: 11px; color: var(--text-dim);">«${escapeHtml(entry.rawText)}»</span>
+          <div class="qty-control">
+            <button type="button" class="qty-btn smart-minus-btn" data-idx="${idx}">−</button>
+            <span class="qty-val">${entry.qty}</span>
+            <button type="button" class="qty-btn smart-plus-btn" data-idx="${idx}">+</button>
+          </div>
+        </div>
+      `;
+
+      row.querySelector('.smart-remove-btn').addEventListener('click', () => {
+        smartParsedItems.splice(idx, 1);
+        renderSmartResults();
+      });
+      row.querySelector('.smart-minus-btn').addEventListener('click', () => {
+        if (entry.qty > 1) entry.qty--;
+        else smartParsedItems.splice(idx, 1);
+        renderSmartResults();
+      });
+      row.querySelector('.smart-plus-btn').addEventListener('click', () => {
+        entry.qty++;
+        renderSmartResults();
+      });
+      row.querySelectorAll('.smart-alt-pill').forEach(pill => {
+        pill.addEventListener('click', () => {
+          const targetCode = pill.dataset.code;
+          const foundAlt = entry.alternatives.find(a => a.code === targetCode);
+          if (foundAlt) {
+            entry.product = foundAlt;
+            renderSmartResults();
+          }
+        });
+      });
+
+      dom.smartResultsList.appendChild(row);
+    });
+
+    if (smartUnmatchedLines.length > 0) {
+      dom.smartUnmatchedBox.style.display = 'block';
+      dom.smartUnmatchedBox.innerHTML = `<b>❓ ${t.smartUnmatchedLabel}</b> ${escapeHtml(smartUnmatchedLines.join(', '))}`;
+    } else {
+      dom.smartUnmatchedBox.style.display = 'none';
+    }
+
+    if (smartParsedItems.length > 0) {
+      dom.btnSmartAddToCart.style.display = 'flex';
+      dom.btnSmartAddToCart.textContent = `${t.smartAddBtn} (${totalCount} ${t.tubes})`;
+    } else {
+      dom.btnSmartAddToCart.style.display = 'none';
+    }
+  }
+
+  function applySmartToCart() {
+    const t = I18N[state.lang];
+    if (smartParsedItems.length === 0) return;
+
+    for (const entry of smartParsedItems) {
+      if (entry.type === 'shade') {
+        if (!state.shadesCart[entry.lineKey]) state.shadesCart[entry.lineKey] = {};
+        state.shadesCart[entry.lineKey][entry.shade] =
+          (state.shadesCart[entry.lineKey][entry.shade] || 0) + entry.qty;
+      } else {
+        const code = entry.product.code;
+        state.cart[code] = (state.cart[code] || 0) + entry.qty;
+      }
+    }
+
+    localStorage.setItem('davines_cart', JSON.stringify(state.cart));
+    localStorage.setItem('davines_shades_cart', JSON.stringify(state.shadesCart));
+
+    renderProducts();
+    renderCartFloatingBar();
+    renderCartDrawerContent();
+    if (dom.smartInputArea) dom.smartInputArea.value = '';
+    smartParsedItems = [];
+    smartUnmatchedLines = [];
+    dom.smartResultsWrap.style.display = 'none';
+
+    closeSmartModal();
+    openCartDrawer();
+    triggerHaptic('success');
+    showToast(t.smartAddedToast);
+  }
+
+  async function importDraftFromUrlIfPresent() {
+    try {
+      const urlParams = new URLSearchParams(window.location.search);
+      const draftId = urlParams.get('draft');
+      if (!draftId) return;
+
+      if (window.history && window.history.replaceState) {
+        urlParams.delete('draft');
+        const nextQs = urlParams.toString();
+        const nextUrl = window.location.pathname + (nextQs ? `?${nextQs}` : '');
+        window.history.replaceState({}, document.title, nextUrl);
+      }
+
+      const workerBase = ORDER_PROXY_URL.replace(/\/order$/, '');
+      const resp = await fetch(`${workerBase}/draft?id=${encodeURIComponent(draftId)}`);
+      if (!resp.ok) return;
+      const data = await resp.json();
+      if (!data || !data.ok) return;
+
+      let addedAny = false;
+      if (data.cart && typeof data.cart === 'object') {
+        for (const [code, qty] of Object.entries(data.cart)) {
+          if (qty > 0) {
+            state.cart[code] = (state.cart[code] || 0) + qty;
+            addedAny = true;
+          }
+        }
+      }
+      if (data.shadesCart && typeof data.shadesCart === 'object') {
+        for (const [lineKey, shadesMap] of Object.entries(data.shadesCart)) {
+          if (!state.shadesCart[lineKey]) state.shadesCart[lineKey] = {};
+          for (const [shade, qty] of Object.entries(shadesMap || {})) {
+            if (qty > 0) {
+              state.shadesCart[lineKey][shade] = (state.shadesCart[lineKey][shade] || 0) + qty;
+              addedAny = true;
+            }
+          }
+        }
+      }
+
+      if (addedAny) {
+        localStorage.setItem('davines_cart', JSON.stringify(state.cart));
+        localStorage.setItem('davines_shades_cart', JSON.stringify(state.shadesCart));
+        renderProducts();
+        renderCartFloatingBar();
+        openCartDrawer();
+        showToast(I18N[state.lang].smartDraftLoaded);
+        triggerHaptic('success');
+      }
+    } catch (e) {
+      console.warn('Draft import warning:', e);
     }
   }
 
@@ -1894,6 +2175,7 @@
     // Overlay click closes modals
     dom.modalOverlay.addEventListener('click', () => {
       closeCommentModal();
+      closeSmartModal();
       closeHistoryModal();
       closeOrderSuccessModal();
       if (state.salonName && (state.discount === 20 || state.discount === 30)) {
@@ -1952,6 +2234,12 @@
         renderShadesGrid();
       });
     }
+
+    // Smart List modal events
+    if (dom.smartListBtn) dom.smartListBtn.addEventListener('click', openSmartModal);
+    if (dom.btnSmartClose) dom.btnSmartClose.addEventListener('click', closeSmartModal);
+    if (dom.btnSmartParse) dom.btnSmartParse.addEventListener('click', runSmartParse);
+    if (dom.btnSmartAddToCart) dom.btnSmartAddToCart.addEventListener('click', applySmartToCart);
 
     // Search input
     dom.searchInput.addEventListener('input', (e) => {
@@ -2027,6 +2315,7 @@
     renderProducts();
     renderCartFloatingBar();
     initEvents();
+    importDraftFromUrlIfPresent();
   }
 
   if (document.readyState === 'loading') {
